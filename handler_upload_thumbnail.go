@@ -1,10 +1,12 @@
 package main
 
 import (
-	"encoding/base64"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
+	"os"
+	"path/filepath"
 
 	"github.com/bootdotdev/learn-file-storage-s3-golang-starter/internal/auth"
 	"github.com/google/uuid"
@@ -43,14 +45,26 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	defer file.Close()
-	mediaType := header.Header.Get("Content-Type")
-	data, err := io.ReadAll(file)
+	mediaType, _, err := mime.ParseMediaType(header.Header.Get("Content-Type"))
 	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, "Couldn't read data from file", err)
+		respondWithError(w, http.StatusBadRequest, "Couldn't parse Content-Type", err)
 		return
 	}
-	encodedData := base64.StdEncoding.EncodeToString(data)
-	dataURL := fmt.Sprintf("data:%v;base64,%v", mediaType, encodedData)
+	if mediaType != "image/jpeg" && mediaType != "image/png" {
+		respondWithError(w, http.StatusBadRequest, "Wrong file type", nil)
+		return
+	}
+	extensions, err := mime.ExtensionsByType(mediaType)
+	if err != nil {
+		respondWithError(w, http.StatusBadRequest, "Couldn't retrive File Extension", err)
+		return
+	}
+	if len(extensions) == 0 {
+		respondWithError(w, http.StatusBadRequest, "No extensions found", nil)
+		return
+	}
+	filename := fmt.Sprintf("%v%v", videoID, extensions[0])
+	filePath := filepath.Join(cfg.assetsRoot, filename)
 	video, err := cfg.db.GetVideo(videoID)
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Couldn't get video file", err)
@@ -60,6 +74,18 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 		respondWithError(w, http.StatusUnauthorized, "Video ownership unauthorized", err)
 		return
 	}
+	thumbnail, err := os.Create(filePath)
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Couldn't create thumbnail", err)
+		return
+	}
+	defer thumbnail.Close()
+	_, err = io.Copy(thumbnail, file)
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Couldn't copy file into thumbnail", err)
+		return
+	}
+	dataURL := fmt.Sprintf("http://localhost:%v/assets/%v", cfg.port, filename)
 	video.ThumbnailURL = &dataURL
 	if err := cfg.db.UpdateVideo(video); err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Couldn't update video", err)
