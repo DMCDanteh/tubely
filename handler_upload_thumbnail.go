@@ -80,7 +80,7 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if video.UserID != userID {
-		respondWithError(w, http.StatusUnauthorized, "Video ownership unauthorized", err)
+		respondWithError(w, http.StatusUnauthorized, "Video ownership unauthorized", nil)
 		return
 	}
 	thumbnail, err := os.Create(filePath)
