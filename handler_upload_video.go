@@ -69,6 +69,18 @@ func (cfg *apiConfig) handlerUploadVideo(w http.ResponseWriter, r *http.Request)
 		respondWithError(w, http.StatusInternalServerError, "Couldn't copy video into temp file", err)
 		return
 	}
+	aspect, err := getVideoAspectRatio(tempFile.Name())
+	if err != nil {
+		respondWithError(w, http.StatusInternalServerError, "Couldn't retrive aspect ratio", err)
+		return
+	}
+	if aspect == "16:9" {
+		aspect = "landscape"
+	} else if aspect == "9:16" {
+		aspect = "portrait"
+	} else {
+		aspect = "other"
+	}
 	_, err = tempFile.Seek(0, io.SeekStart)
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, "Couldn't reset file pointer", err)
@@ -80,7 +92,7 @@ func (cfg *apiConfig) handlerUploadVideo(w http.ResponseWriter, r *http.Request)
 		respondWithError(w, http.StatusInternalServerError, "Couldn't generate random 32 bytes", err)
 		return
 	}
-	key := hex.EncodeToString(random) + ".mp4"
+	key := aspect + "/" + hex.EncodeToString(random) + ".mp4"
 	input := s3.PutObjectInput{
 		Bucket:      &cfg.s3Bucket,
 		Key:         &key,
